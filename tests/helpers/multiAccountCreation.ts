@@ -71,6 +71,19 @@ const SHARED_FIELDS = [
   'Provider_National_ID',
 ] as const;
 
+/**
+ * Shared fields a source's template may deliberately leave NULL — Workday's
+ * real rows carry no Provider_National_ID (source_templates.py nulls it), so
+ * a Workday + RUSH identity has it on one row only. For these, every account
+ * that HAS a value must agree; an empty one is not a mismatch.
+ */
+const NULLABLE_SHARED_FIELDS: ReadonlySet<string> = new Set(['Provider_National_ID']);
+
+/** The distinct values of a shared field across rows — empties dropped for nullable fields. */
+function sharedValues(field: string, values: string[]): Set<string> {
+  return new Set(NULLABLE_SHARED_FIELDS.has(field) ? values.filter((v) => v.trim() !== '') : values);
+}
+
 interface ScenarioFailure {
   sNo: ScenarioNo;
   label: string;
@@ -137,8 +150,8 @@ function ruleViolations(scenario: MultiAccountScenario, generated: GeneratedIden
     }
   });
   for (const field of SHARED_FIELDS) {
-    const values = new Set(rows.map((r) => r.row[field] ?? ''));
-    if (values.size !== 1) problems.push(`${field} differs across accounts: ${[...values].join(' | ')}`);
+    const values = sharedValues(field, rows.map((r) => String(r.row[field] ?? '')));
+    if (values.size > 1 || (values.size === 0 && !NULLABLE_SHARED_FIELDS.has(field))) problems.push(`${field} differs across accounts: ${[...values].join(' | ')}`);
   }
   const numbers = new Set(rows.map((r) => r.stageKey.replace(/^[A-Z]+-/, '')));
   if (numbers.size !== 1) problems.push(`Stage_Key numbers differ: ${rows.map((r) => r.stageKey).join(', ')}`);
@@ -365,7 +378,8 @@ export async function runMultiAccountCreation({ scenarios, bulkMode, useSsms }: 
     // Re-check the shared-field rules against what actually landed.
     if (dbRows.length === generated.rows.length) {
       for (const field of SHARED_FIELDS) {
-        if (new Set(dbRows.map((d) => d[field] ?? '')).size !== 1) {
+        const stored = sharedValues(field, dbRows.map((d) => d[field] ?? ''));
+        if (stored.size > 1 || (stored.size === 0 && !NULLABLE_SHARED_FIELDS.has(field))) {
           allVerified = false;
           accountProblems.push(`${field} differs across the stored rows`);
         }
