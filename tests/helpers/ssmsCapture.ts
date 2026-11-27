@@ -48,3 +48,24 @@ export function verificationSelect(stageKey: string): string {
 // straight into it. Shared by the single- and multi-account creation specs.
 export const VDI_AUTOMATION_EVIDENCE_FOLDER_URL =
   'https://netorgft1314491.sharepoint.com/:f:/s/AsbRushISC/IgCaiDn8JnZXRJHaP0WojAT4AUK0-wlDMgOshHbceu8ivy8?e=V6MMsT';
+
+/**
+ * Title of the open SSMS window, or '' if there is none — the same match
+ * scripts/ssms-capture.ps1 uses. Lets a spec fail before generating anything
+ * instead of on its first INSERT.
+ */
+export function findSsmsWindow(): string {
+  try {
+    return execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-Command',
+        "Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '*Microsoft SQL Server Management Studio*' } | Select-Object -First 1 -ExpandProperty MainWindowTitle",
+      ],
+      { encoding: 'utf8', timeout: 30_000 }
+    ).trim();
+  } catch {
+    return '';
+  }
+}

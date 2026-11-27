@@ -318,6 +318,8 @@ async function ensureChildFolder(
   return wanted;
 }
 
+const OVERWRITE_EXISTING = /^(1|true|yes|on)$/i.test(process.env.SHAREPOINT_OVERWRITE || '');
+
 async function uploadViaSharePointRest(
   context: BrowserContext,
   page: Page,
@@ -387,10 +389,11 @@ async function uploadViaSharePointRest(
     const folderServerRelativeUrl = joinServerRelativeFolder(parentFolder, resolvedSubfolder);
     console.log(`SharePoint REST: folder=${folderServerRelativeUrl}`);
 
-    // Never overwrite an existing library file — add only. Caller retries with a
+    // Never overwrite an existing library file unless SHAREPOINT_OVERWRITE=true is set for the run
+    // (opt-in, for deliberately replacing a re-run report). Otherwise add only; caller retries with a
     // unique name if SharePoint reports a collision.
     const addUrl =
-      `${siteUrl}/_api/web/GetFolderByServerRelativeUrl(@path)/Files/add(url=@filename,overwrite=false)` +
+      `${siteUrl}/_api/web/GetFolderByServerRelativeUrl(@path)/Files/add(url=@filename,overwrite=${OVERWRITE_EXISTING})` +
       `?@path='${folderServerRelativeUrl.replace(/'/g, "''")}'` +
       `&@filename='${remoteFileName.replace(/'/g, "''")}'`;
 
@@ -826,6 +829,8 @@ async function ensureInteractiveSharePointLogin(folderUrl: string): Promise<void
   await stopChromeUsingProfile(UPLOAD_PROFILE_DIR);
 }
 
+const NETWORK_IDLE_CAP_MS = 8_000;
+
 async function uploadAutomatically(
   folderUrl: string,
   absoluteFilePath: string,
@@ -881,7 +886,9 @@ async function uploadAutomatically(
     const context = browser.contexts()[0];
     const page = context.pages().find((p) => !LOGIN_URL_PATTERN.test(p.url())) || context.pages()[0];
 
-    await page.waitForLoadState('networkidle').catch(() => {});
+    // SharePoint polls in the background and often never reaches networkidle — uncapped, each of these
+    // two waits burned the default 30s, together the whole 1-minute upload limit (2026-11-23).
+    await page.waitForLoadState('networkidle', { timeout: NETWORK_IDLE_CAP_MS }).catch(() => {});
     await sleep(2000);
 
     // A valid session can still show a brief silent-SSO redirect
@@ -891,7 +898,7 @@ async function uploadAutomatically(
     while (LOGIN_URL_PATTERN.test(page.url()) && Date.now() - redirectStart < 20_000) {
       await sleep(500);
     }
-    await page.waitForLoadState('networkidle').catch(() => {});
+    await page.waitForLoadState('networkidle', { timeout: NETWORK_IDLE_CAP_MS }).catch(() => {});
     await sleep(1000);
 
     console.log(`SharePoint: landed on ${page.url()}`);

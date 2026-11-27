@@ -21,6 +21,13 @@ import { SourceKey, SOURCES } from './sources';
  *
  * The 63 scenarios with no termed/inactive account were created first
  * (2026-11-13); the other 142 are TERMED_INACTIVE_SCENARIOS.
+ *
+ * Workday (2026-11-27, user-requested): Workday paired with each of the
+ * other 5 sources is a SEPARATE 115-row table, WORKDAY_SCENARIOS, numbered
+ * W1-W115. Not 206+ because document.spec.ts already uses 206+ for ad-hoc
+ * scenarios (Lifecycle_State_207/208/209 exist), and reusing those numbers
+ * would give two scenarios the same report file name. The 205-row table and
+ * its numbering are unchanged, so existing manifests and reports still match.
  */
 export const MULTI_ACCOUNT_LIFECYCLES = ['active', 'prehire', 'futurehire', 'termed', 'inactive'] as const;
 export type MultiAccountLifecycle = (typeof MULTI_ACCOUNT_LIFECYCLES)[number];
@@ -44,9 +51,17 @@ export interface MultiAccountSide {
   lifecycle: MultiAccountLifecycle;
 }
 
+/** A scenario's No.: 1-205 in the original table, 'W1'-'W115' for the Workday table. */
+export type ScenarioNo = number | `W${number}`;
+
+/** Report-name form of a No.: 7 -> "007", 'W7' -> "W007". */
+export function formatScenarioNo(sNo: ScenarioNo): string {
+  return typeof sNo === 'number' ? String(sNo).padStart(3, '0') : `W${sNo.slice(1).padStart(3, '0')}`;
+}
+
 export interface MultiAccountScenario {
-  /** Row number in the user's 205-row table. */
-  sNo: number;
+  /** Row number in the 205-row table, or W1-W115 in the Workday table. */
+  sNo: ScenarioNo;
   accounts: [MultiAccountSide, MultiAccountSide];
 }
 
@@ -72,13 +87,29 @@ const BLOCKS: [SourceKey, SourceKey, readonly MultiAccountLifecycle[]][] = [
   ['echo', 'ellucian', ELLUCIAN], // 191–205
 ];
 
-function buildScenarios(): MultiAccountScenario[] {
+// Workday table: Workday is Source 1 and runs all five lifecycles against
+// each other source, using the same per-source lists as the 205-row table
+// (Ellucian active/termed/inactive only). Copley's NERM-futurehire gap is
+// specific to Copley x NERM, so Workday x NERM gets all five.
+const WORKDAY_BLOCKS: [SourceKey, SourceKey, readonly MultiAccountLifecycle[]][] = [
+  ['workday', 'rush', ALL], // W1-W25
+  ['workday', 'copley', ALL], // W26-W50
+  ['workday', 'nerm', ALL], // W51-W75
+  ['workday', 'echo', ALL], // W76-W100
+  ['workday', 'ellucian', ELLUCIAN], // W101-W115
+];
+
+function buildScenarios(
+  blocks: [SourceKey, SourceKey, readonly MultiAccountLifecycle[]][],
+  numberFor: (index: number) => ScenarioNo,
+  expected: number
+): MultiAccountScenario[] {
   const out: MultiAccountScenario[] = [];
-  for (const [source1, source2, lifecycles2] of BLOCKS) {
+  for (const [source1, source2, lifecycles2] of blocks) {
     for (const lifecycle1 of ALL) {
       for (const lifecycle2 of lifecycles2) {
         out.push({
-          sNo: out.length + 1,
+          sNo: numberFor(out.length + 1),
           accounts: [
             { sourceKey: source1, lifecycle: lifecycle1 },
             { sourceKey: source2, lifecycle: lifecycle2 },
@@ -87,12 +118,18 @@ function buildScenarios(): MultiAccountScenario[] {
       }
     }
   }
-  if (out.length !== 205) throw new Error(`multi-account table built ${out.length} rows, expected 205`);
+  if (out.length !== expected) throw new Error(`multi-account table built ${out.length} rows, expected ${expected}`);
   return out;
 }
 
-/** All 205 rows of the table. */
-export const MULTI_ACCOUNT_SCENARIOS: MultiAccountScenario[] = buildScenarios();
+/** All 205 rows of the original table (no Workday). */
+export const MULTI_ACCOUNT_SCENARIOS: MultiAccountScenario[] = buildScenarios(BLOCKS, (n) => n, 205);
+
+/** The 115 Workday rows, W1-W115. */
+export const WORKDAY_SCENARIOS: MultiAccountScenario[] = buildScenarios(WORKDAY_BLOCKS, (n) => `W${n}`, 115);
+
+/** Both tables (320 rows): what a scenario No. or an account pair is looked up in. */
+export const ALL_MULTI_ACCOUNT_SCENARIOS: MultiAccountScenario[] = [...MULTI_ACCOUNT_SCENARIOS, ...WORKDAY_SCENARIOS];
 
 /** The 142 rows with a termed or inactive account (created as active, updated by hand). */
 export const TERMED_INACTIVE_SCENARIOS: MultiAccountScenario[] = MULTI_ACCOUNT_SCENARIOS.filter((s) =>
@@ -105,9 +142,9 @@ export function scenarioLabel(scenario: MultiAccountScenario): string {
   return scenario.accounts.map(side).join(' + ');
 }
 
-export function findMultiAccountScenario(sNo: number): MultiAccountScenario {
-  const found = MULTI_ACCOUNT_SCENARIOS.find((row) => row.sNo === sNo);
-  if (!found) throw new Error(`No multi-account scenario with sNo ${sNo} (valid: 1–205).`);
+export function findMultiAccountScenario(sNo: ScenarioNo): MultiAccountScenario {
+  const found = ALL_MULTI_ACCOUNT_SCENARIOS.find((row) => row.sNo === sNo);
+  if (!found) throw new Error(`No multi-account scenario with sNo ${sNo} (valid: 1-205, 'W1'-'W115').`);
   return found;
 }
 
@@ -123,7 +160,7 @@ export interface MultiAccountManifestAccount {
 }
 
 export interface MultiAccountManifestEntry {
-  sNo: number;
+  sNo: ScenarioNo;
   label: string;
   firstName: string;
   lastName: string;

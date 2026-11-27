@@ -10,7 +10,8 @@
     "batch:repair-managers": "playwright test tests/sql/repair-batch-managers.spec.ts",
     "batch:upload-reports": "playwright test tests/sql/upload-pending-reports.spec.ts",
     "multi:create": "playwright test tests/sql/create-multi-account-identities.spec.ts",
-    "lifecycle:upload-reports": "playwright test tests/sql/upload-lifecycle-reports.spec.ts"
+    "lifecycle:upload-reports": "playwright test tests/sql/upload-lifecycle-reports.spec.ts",
+    "multi:create-workday": "playwright test tests/sql/create-workday-multi-account-identities.spec.ts"
   },
   "keywords": [],
   "author": "",

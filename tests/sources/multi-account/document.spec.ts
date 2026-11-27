@@ -25,16 +25,29 @@ import {
   removeLocalReportCopy,
 } from '../../helpers/sharepointUpload';
 import { SOURCES, SourceKey } from '../../config/sources';
-import { findMultiAccountScenario } from '../../config/multiAccountScenarios';
+import { findMultiAccountScenario, formatScenarioNo, ScenarioNo } from '../../config/multiAccountScenarios';
 
 // Multi-account scenario — sandbox screenshot evidence.
 //   npx playwright test tests/sources/multi-account/document.spec.ts --headed
 
-// EDIT HERE: the scenario's No. (report is saved as Lifecycle_State_<No.>) and its two Stage_Keys.
-const S_NO = 10;
-const STAGE_KEYS = ['RL-9001179511199005ER', 'CL-9001179511199005ER'];
-// Text after "Use Case:". Empty = the scenario's sources and lifecycles from the table.
-const USE_CASE = '';
+// EDIT HERE: one entry per scenario, documented in order (report is saved as Lifecycle_State_<No.>).
+//   sNo       — the scenario's No.: 1-205, or 'W1'-'W115' for a Workday scenario (report: Lifecycle_State_W001)
+//   stageKeys — its two Stage_Keys
+//   accounts  — only for a No. outside the 205-row table (206+): each source's lifecycle
+//   hold      — optional 'Legal Hold' / 'Manager Hold': added to the use case, its field highlighted
+//   useCase   — optional text after "Use Case:" (default: sources + lifecycles [+ hold])
+type Hold = 'Legal Hold' | 'Manager Hold';
+interface ScenarioToDocument {
+  sNo: ScenarioNo;
+  stageKeys: string[];
+  accounts?: { sourceKey: SourceKey; lifecycle: string }[];
+  hold?: Hold;
+  useCase?: string;
+}
+const SCENARIOS: ScenarioToDocument[] = [
+  { sNo: 10, stageKeys: ['RL-9001179511199005ER', 'CL-9001179511199005ER'] },
+];
+const HOLD_FIELD: Record<Hold, string> = { 'Legal Hold': 'Legal_Hold', 'Manager Hold': 'Manager_Hold' };
 
 // SHAREPOINT_FOLDER_URL in .env wins; the path below is the fallback.
 const UPLOAD_FOLDER_URL =
@@ -47,6 +60,7 @@ const PREFIX_TO_SOURCE: Record<string, SourceKey> = {
   NE: 'nerm',
   EC: 'echo',
   ES: 'ellucian',
+  WD: 'workday',
 };
 
 const HEADING: Record<SourceKey, string> = {
@@ -80,6 +94,12 @@ const DETAIL_FIELDS = [
 ];
 const HR_ACCOUNT_FIELDS = ['Start_Date', 'End_Date', 'IIQDisabled'];
 const AD_ACCOUNT_FIELDS = ['distinguishedName', 'Distinguished Name'];
+// Termed/inactive accounts: Relationship_Status is checked (console warning on mismatch) but NOT
+// highlighted in the screenshot (user, 2026-11-23: "dont highlight relationship status attribute"). Expected values:
+const RELATIONSHIP_STATUS: Partial<Record<string, string>> = {
+  termed: 'Terminate',
+  inactive: 'Term Final',
+};
 
 const EXTRA_ACCOUNTS: { source: string; heading: string; fields: string[] }[] = [
   { source: 'IdentityNow', heading: 'IdentityNow', fields: [] },
@@ -89,24 +109,30 @@ const EXTRA_ACCOUNTS: { source: string; heading: string; fields: string[] }[] = 
 
 function sourceKeyFor(stageKey: string): SourceKey {
   const key = PREFIX_TO_SOURCE[stageKey.split('-')[0]];
-  if (!key) throw new Error(`Unknown Stage_Key prefix in "${stageKey}" (expected RL/CL/NE/EC/ES).`);
+  if (!key) throw new Error(`Unknown Stage_Key prefix in "${stageKey}" (expected RL/CL/NE/EC/ES/WD).`);
   return key;
 }
 
-function useCaseText(): string {
-  if (USE_CASE.trim()) return USE_CASE.trim();
-  const words = (s: string) => s.replace(/futurehire/, 'Future Hire').replace(/^./, (c) => c.toUpperCase());
-  return findMultiAccountScenario(S_NO)
-    .accounts.map((a) => `${HEADING[a.sourceKey]} ${words(a.lifecycle)}`)
-    .join(' / ');
+/** The scenario's accounts: its own list for a No. beyond the table, else the table row. */
+function scenarioAccounts(s: ScenarioToDocument): { sourceKey: SourceKey; lifecycle: string }[] {
+  return s.accounts ?? findMultiAccountScenario(s.sNo).accounts;
 }
 
-/** Stops a run whose Stage_Keys don't belong to S_NO's two sources (wrong No. = wrong file name). */
-function checkScenarioMatchesStageKeys(sourceKeys: SourceKey[]): void {
-  const expected = findMultiAccountScenario(S_NO).accounts.map((a) => a.sourceKey).sort().join(' + ');
+function useCaseText(s: ScenarioToDocument): string {
+  if (s.useCase?.trim()) return s.useCase.trim();
+  const words = (v: string) => v.replace(/futurehire/, 'Future Hire').replace(/^./, (c) => c.toUpperCase());
+  const base = scenarioAccounts(s)
+    .map((a) => `${HEADING[a.sourceKey]} ${words(a.lifecycle)}`)
+    .join(' / ');
+  return s.hold ? `${base} — ${s.hold}` : base;
+}
+
+/** Stops a run whose Stage_Keys don't belong to the No.'s two sources (wrong No. = wrong file name). */
+function checkScenarioMatchesStageKeys(s: ScenarioToDocument, sourceKeys: SourceKey[]): void {
+  const expected = scenarioAccounts(s).map((a) => a.sourceKey).sort().join(' + ');
   const actual = [...sourceKeys].sort().join(' + ');
   if (expected !== actual) {
-    throw new Error(`S_NO ${S_NO} is ${expected}, but STAGE_KEYS are ${actual} — check S_NO and STAGE_KEYS.`);
+    throw new Error(`No. ${s.sNo} is ${expected}, but its stageKeys are ${actual} — check SCENARIOS.`);
   }
 }
 
@@ -120,14 +146,36 @@ async function openAccountsList(page: Page): Promise<void> {
   await waitForLoadingToFinish(page);
 }
 
-async function captureAccount(page: Page, sourceName: string, fields: string[], path: string): Promise<boolean> {
+/** The value next to an exact-match label, read without touching the page's styling. */
+async function readFieldValue(page: Page, label: string): Promise<string | undefined> {
+  return page.evaluate((label) => {
+    const wanted = label.toLowerCase();
+    const el = Array.from(document.querySelectorAll('*')).find(
+      (e) => e.children.length === 0 && e.textContent?.trim().toLowerCase() === wanted
+    );
+    return el?.nextElementSibling?.textContent?.trim();
+  }, label);
+}
+
+async function captureAccount(
+  page: Page,
+  sourceName: string,
+  fields: string[],
+  path: string,
+  expectedRelationship?: string
+): Promise<boolean> {
   await openAccountsList(page);
   let listed: string[] = [];
   for (let attempt = 0; attempt < 10 && listed.length === 0; attempt++) {
     listed = await getAllAccountSourceNames(page);
     if (listed.length === 0) await page.waitForTimeout(1000);
   }
-  const marked = listed.includes(sourceName) && (await markAccountRowLink(page, sourceName, 'target-account-link'));
+  // getAllAccountSourceNames only sees linked source names, and IdentityNow's is plain text — so also
+  // accept an exact text match in the list.
+  const present =
+    listed.includes(sourceName) ||
+    (await page.getByText(sourceName, { exact: true }).first().isVisible().catch(() => false));
+  const marked = present && (await markAccountRowLink(page, sourceName, 'target-account-link'));
   if (!marked) {
     console.log(`No ${sourceName} account on this identity — skipped.`);
     return false;
@@ -136,10 +184,54 @@ async function captureAccount(page: Page, sourceName: string, fields: string[], 
   await waitForLoadingToFinish(page);
   await expandAllScrollAreas(page);
   if (fields.length) await highlightFields(page, fields);
+  if (expectedRelationship) {
+    const actual = (await readFieldValue(page, 'Relationship_Status')) ?? '(not found)';
+    if (actual.trim().toLowerCase() !== expectedRelationship.toLowerCase()) {
+      console.log(`WARNING: ${sourceName} Relationship_Status is "${actual}", expected "${expectedRelationship}".`);
+    }
+  }
   await screenshotContent(page, path);
   await page.goBack();
   await waitForLoadingToFinish(page);
   return true;
+}
+
+/**
+ * The shared SharePoint Chrome profile intermittently closes mid-upload ("Target page, context or
+ * browser has been closed") and the next attempt usually succeeds — so retry with a settle in between.
+ * The report stays in temp/ until an upload lands.
+ */
+// The whole upload step (all retries) is cut off after this — user, 2026-11-16: "if it doesnt upload
+// within 3 minutes. end the session and let me know the issue" — cut to 1 minute the same day ("wait for 1 min and then end the run").
+const UPLOAD_LIMIT_MS = 60_000;
+
+async function uploadReport(reportPath: string, reportFileName: string): Promise<void> {
+  const deadline = Date.now() + UPLOAD_LIMIT_MS;
+  let lastError = '';
+  for (let attempt = 1; attempt <= 3 && Date.now() < deadline; attempt++) {
+    let timer: NodeJS.Timeout | undefined;
+    const timedOut = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('upload did not finish within the 1-minute limit')), deadline - Date.now());
+    });
+    try {
+      const published = await Promise.race([
+        uploadFileToSharePointFolder(reportPath, reportFileName, UPLOAD_FOLDER_URL),
+        timedOut,
+      ]);
+      if (published) removeLocalReportCopy(reportPath);
+      else console.log(`SharePoint publish skipped — report kept at ${reportPath}`);
+      return;
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+      console.log(`Upload attempt ${attempt} failed: ${lastError}`);
+      if (Date.now() + 8000 < deadline) await new Promise((r) => setTimeout(r, 8000));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw new Error(
+    `UPLOAD NOT DONE within 1 minute — ${reportFileName} is kept at ${reportPath}. Last error: ${lastError}`
+  );
 }
 
 function text(value: string): Paragraph {
@@ -178,10 +270,21 @@ async function openSource(page: Page, sourceName: string): Promise<void> {
   throw new Error(`Sources list never showed "${sourceName}" after 3 attempts.`);
 }
 
-test('Multi-account — sandbox evidence', async ({ page }) => {
+// One test per scenario, in order, in one worker — SharePoint uploads share one Chrome profile and
+// must never run in parallel (see AGENTS.md).
+test.describe.configure({ mode: 'default' });
+
+for (const scenario of SCENARIOS) {
+  test(`Multi-account — sandbox evidence — Lifecycle_State_${scenario.sNo}`, async ({ page }) => {
+    await documentScenario(page, scenario);
+  });
+}
+
+async function documentScenario(page: Page, scenario: ScenarioToDocument): Promise<void> {
   test.setTimeout(600_000);
+  const STAGE_KEYS = scenario.stageKeys;
   const sourceKeys = STAGE_KEYS.map(sourceKeyFor);
-  checkScenarioMatchesStageKeys(sourceKeys);
+  checkScenarioMatchesStageKeys(scenario, sourceKeys);
   const sourceNames = sourceKeys.map((k) => SOURCES[k]);
   const label = STAGE_KEYS.join('_');
   await page.setViewportSize({ width: 1600, height: 2000 });
@@ -201,7 +304,7 @@ test('Multi-account — sandbox evidence', async ({ page }) => {
   if (!identityName) throw new Error(`No identity found for ${STAGE_KEYS[0]}`);
   await page.getByRole('link', { name: identityName }).click();
 
-  const children: Paragraph[] = [text(`Use Case: ${useCaseText()}`), text(`User: ${STAGE_KEYS.join(' / ')}`)];
+  const children: Paragraph[] = [text(`Use Case: ${useCaseText(scenario)}`), text(`User: ${STAGE_KEYS.join(' / ')}`)];
 
   const detailsPath = `temp/${label}_details.png`;
   await captureSection(page, {
@@ -240,7 +343,13 @@ test('Multi-account — sandbox evidence', async ({ page }) => {
 
   for (let i = 0; i < sourceKeys.length; i++) {
     const path = `temp/${label}_${sourceKeys[i]}.png`;
-    if (await captureAccount(page, sourceNames[i], HR_ACCOUNT_FIELDS, path)) {
+    const lifecycle = scenarioAccounts(scenario).find((a) => a.sourceKey === sourceKeys[i])?.lifecycle ?? '';
+    const expectedRelationship = RELATIONSHIP_STATUS[lifecycle];
+    const fields = [
+      ...HR_ACCOUNT_FIELDS,
+      ...(scenario.hold ? [HOLD_FIELD[scenario.hold]] : []),
+    ];
+    if (await captureAccount(page, sourceNames[i], fields, path, expectedRelationship)) {
       children.push(text(`${HEADING[sourceKeys[i]]}:`), image(path));
     }
   }
@@ -248,15 +357,16 @@ test('Multi-account — sandbox evidence', async ({ page }) => {
     const path = `temp/${label}_${extra.source.replace(/\s+/g, '_')}.png`;
     if (await captureAccount(page, extra.source, extra.fields, path)) {
       children.push(text(`${extra.heading}:`), image(path));
+    } else if (extra.source !== 'IdentityNow') {
+      // user, 2026-11-17: "warn me if test rush ad and servicenow are not provisioned in accounts"
+      console.log(`WARNING: ${extra.source} is not provisioned in Accounts.`);
     }
   }
 
-  const reportFileName = `Lifecycle_State_${String(S_NO).padStart(3, '0')}.docx`;
+  const reportFileName = `Lifecycle_State_${formatScenarioNo(scenario.sNo)}.docx`;
   const reportPath = localReportPath(reportFileName);
   fs.writeFileSync(reportPath, await Packer.toBuffer(new Document({ sections: [{ children }] })));
   console.log(`Report: ${reportPath}`);
 
-  const published = await uploadFileToSharePointFolder(reportPath, reportFileName, UPLOAD_FOLDER_URL);
-  if (published) removeLocalReportCopy(reportPath);
-  else console.log(`SharePoint publish skipped — report kept at ${reportPath}`);
-});
+  await uploadReport(reportPath, reportFileName);
+}
