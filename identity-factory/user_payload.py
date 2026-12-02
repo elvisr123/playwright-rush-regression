@@ -119,10 +119,12 @@ MY_RUSH_JOBS_COLUMNS = (
     # AGENTS.md. The other 14 unmodeled columns (License_Status,
     # Lifecycle_State, Next_Processing_Date, PEGI, PEGI_Description,
     # Provider_Designation, Provider_Designation_Desc, Provider_Suffix,
-    # DEA_License, Illinois_License, TimeZone, Created, Updated, Lex_ID)
-    # remain out of scope.
+    # DEA_License, Illinois_License, TimeZone, Created, Updated) remain out
+    # of scope. Lex_ID was added 2026-12-02 from a user-supplied Workday
+    # sample INSERT that sets it; only Workday rows populate it.
     "Academic_Program",
     "School",
+    "Lex_ID",
 )
 
 
@@ -512,6 +514,10 @@ def build_my_rush_jobs_row(
         # every other source leaves them None.
         "Academic_Program": None,
         "School": None,
+        # Workday rows get a random 8-digit Lex_ID (shape from the 2026-12-02
+        # sample, '67612332'); random per identity rather than the sample's
+        # constant, since it reads as a person-level ID. Other sources: NULL.
+        "Lex_ID": f"{random.randint(10_000_000, 99_999_999)}" if source_key == "workday" else None,
     }
     row = {**scaffold, **structural_fields(source_key)}
     if lifecycle == "processing":

@@ -3,7 +3,7 @@ import { runMultiAccountCreation, scenarioForAccounts } from '../helpers/multiAc
 import { MultiAccountScenario, MultiAccountSide, WORKDAY_SCENARIOS } from '../config/multiAccountScenarios';
 
 // Creates WORKDAY two-account identities: one RUSH Workday account plus one
-// account in another source, each in its own lifecycle — the W1-W115 table
+// account in another source, each in its own lifecycle — the W1-W162 table
 // (WORKDAY_SCENARIOS in tests/config/multiAccountScenarios.ts). Kept separate
 // from create-multi-account-identities.spec.ts at the user's request
 // (2026-11-27: "for workday multiple account I want separate file").
@@ -14,7 +14,7 @@ import { MultiAccountScenario, MultiAccountSide, WORKDAY_SCENARIOS } from '../co
 // Same run as the other multi-account spec (tests/helpers/multiAccountCreation.ts):
 // shared name/DOB/Correlation_Key, per-source User_ID (Workday 006xxx), live-DB
 // collision checks, optional SSMS screenshots + Word report per account, and the
-// shared temp/multi_account_manifest.json (Workday entries are W1-W115, so they
+// shared temp/multi_account_manifest.json (Workday entries are W1-W162, so they
 // never clash with the 205-row table's numbers). No aggregation — aggregate
 // RUSH Workday and the other source manually afterwards.
 //
@@ -32,24 +32,25 @@ import { MultiAccountScenario, MultiAccountSide, WORKDAY_SCENARIOS } from '../co
 //
 // One side must be workday; the other one of:
 //   'rush' | 'copley' | 'nerm' | 'echo' | 'ellucian'
-// lifecycle: 'active' | 'prehire' | 'futurehire' | 'termed' | 'inactive'
+// lifecycle: 'processing' | 'futurehire' | 'prehire' | 'active' | 'termed' | 'inactive'
 //   termed / inactive are CREATED AS ACTIVE — change them by hand afterwards.
-//   If the other side is Ellucian, it can only be active/termed/inactive.
+//   processing is created as processing (Primary_Position NO).
+//   NERM has no futurehire; Ellucian only processing/active/termed/inactive.
 // Every pair is checked before anything is created; an unsupported pair
 // fails with the list of valid ones.
 const IDENTITIES_TO_CREATE: MultiAccountSide[][] = [
   [{ sourceKey: 'workday', lifecycle: 'active' }, { sourceKey: 'rush', lifecycle: 'active' }],
 ];
 
-// Bulk mode — ignores IDENTITIES_TO_CREATE. true = all 115 Workday scenarios,
-// W1-W115 (resumable: scenarios already in the manifest are skipped).
+// Bulk mode — ignores IDENTITIES_TO_CREATE. true = all 162 Workday scenarios,
+// W1-W162 (resumable: scenarios already in the manifest are skipped).
 const CREATE_ALL_WORKDAY_SCENARIOS = false;
 
 // true = INSERT + verification SELECT in the open, connected SSMS window
 // (screenshotted) and a Word creation report per account uploaded to
 // VDI_Automation_Evidence — Windows/VDI only, close old SSMS tabs first.
 // false = fast direct INSERT over the DB connection, no screenshots/report
-// (the practical choice for all 115).
+// (the practical choice for all 162).
 const USE_SSMS = true;
 // ---------------------------------------------------------------------------
 

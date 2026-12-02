@@ -31,7 +31,7 @@ import { findMultiAccountScenario, formatScenarioNo, ScenarioNo } from '../../co
 //   npx playwright test tests/sources/multi-account/document.spec.ts --headed
 
 // EDIT HERE: one entry per scenario, documented in order (report is saved as Lifecycle_State_<No.>).
-//   sNo       — the scenario's No.: 1-205, or 'W1'-'W115' for a Workday scenario (report: Lifecycle_State_W001)
+//   sNo       — the scenario's No.: 1-205, or 'W1'-'W162' for a Workday scenario (report: Lifecycle_State_W001)
 //   stageKeys — its two Stage_Keys
 //   accounts  — only for a No. outside the 205-row table (206+): each source's lifecycle
 //   hold      — optional 'Legal Hold' / 'Manager Hold': added to the use case, its field highlighted

@@ -393,8 +393,12 @@ SOURCE_TEMPLATES: dict[str, dict] = {
         "Company_Name": "Rush",
         "Organization": "10",
         "Vendor_Code": "EMP",
-        "Location": "Chicago Triangle Office Building TOB",
-        "Location_Code": "Chicago Triangle Office Building TOB",
+        # Updated 2026-12-02 from a user-supplied Workday sample INSERT
+        # ("some of the attributes like location have changed which is
+        # applied to all workday"). Was "Chicago Triangle Office Building TOB"
+        # for both.
+        "Location": "Aurora Hospital-1026",
+        "Location_Code": "Chicago West Campus-1026",
         "Department_Name": "System Center Qlt Analytics",
         "Department": "10755",
         "Cost_Center": "10010942",
@@ -413,18 +417,27 @@ SOURCE_TEMPLATES: dict[str, dict] = {
         #   Manager_Name "IsmaelPD p Fisher", Manager_Username "tsep",
         #   Manager_Employee_ID "19087701", OneUp_Manager_Employee_ID
         #   "20100001", OneUp_Manager_Network_ID "ntruckenbro2".
-        "Manager_Name": "MaeveAA Yamamoto",
+        # Manager replaced 2026-12-02 from the same user-supplied sample: a
+        # Workday *test* identity (TomasRush C Castillo, User_ID 006003 - the
+        # "Rush" marker and 006 Workday prefix make it one of ours), so it
+        # satisfies the test-users-only rule. Previously MaeveAA Yamamoto /
+        # 259921, one-up FionaAA Lambert / 253476. The sample leaves
+        # OneUp_Manager_Network_ID NULL, so it is NULL here too.
+        "Manager_Name": "TomasRush C Castillo",
         "Primary_Position": "YES",
         # Sample value was the literal string "true", unlike Copley's
         # descriptive "ACTIVE REGULAR" — kept as-is per the real sample
         # rather than guessing a descriptive equivalent.
         "Relationship_Status": "true",
-        "Manager_Username": "MaeveAA Yamamoto",
-        "Manager_Employee_ID": "259921",
-        "OneUp_Manager_Employee_ID": "253476",
-        "OneUp_Manager_Network_ID": "FionaAA Lambert",
+        "Manager_Username": "tcastill",
+        "Manager_Employee_ID": "006003",
+        "OneUp_Manager_Employee_ID": "237055",
+        "OneUp_Manager_Network_ID": None,
         "Work_Phone_Number": "1700005543",
-        "Work_Hours": "Variable_time",
+        # Was "Variable_time"; the 2026-12-02 sample has NULL.
+        "Work_Hours": None,
+        # Not a template constant: build_my_rush_jobs_row generates a random
+        # 8-digit Lex_ID per Workday identity (sample: '67612332').
         # Per user decision (2026-09-18): the 2026-09-15 sample's NULL here
         # was a gap in that record, not confirmed system behavior — switched
         # to "True" per the fuller 2026-09-18 sample.

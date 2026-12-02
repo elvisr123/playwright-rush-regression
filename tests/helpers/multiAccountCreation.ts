@@ -32,7 +32,7 @@ import {
 
 // The run logic shared by the two multi-account creation specs:
 //   tests/sql/create-multi-account-identities.spec.ts          — the 205-row table
-//   tests/sql/create-workday-multi-account-identities.spec.ts  — the Workday table, W1-W115
+//   tests/sql/create-workday-multi-account-identities.spec.ts  — the Workday table, W1-W162
 // Each spec only picks its scenarios and settings; everything below is the
 // same for both (and is what create-multi-account-identities.spec.ts used to
 // contain inline).
@@ -50,7 +50,7 @@ import {
 //
 // Live-DB duplicate checks with regeneration on collision, manifest
 // (temp/multi_account_manifest.json, shared by both specs — sNos never clash
-// since Workday's are W1-W115) rewritten after every scenario so a bulk run
+// since Workday's are W1-W162) rewritten after every scenario so a bulk run
 // is resumable, failures asserted at the end so one bad scenario doesn't
 // stop the rest. No aggregation — aggregate the sources manually afterwards.
 const TABLE = 'My_Rush_Jobs';
