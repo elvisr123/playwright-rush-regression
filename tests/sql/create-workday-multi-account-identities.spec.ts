@@ -56,7 +56,9 @@ const CREATE_ALL_WORKDAY_SCENARIOS = false;
 // VDI_Automation_Evidence — Windows/VDI only, close old SSMS tabs first.
 // false = fast direct INSERT over the DB connection, no screenshots/report
 // (the practical choice for all 162).
-const USE_SSMS = true;
+// false since 2026-12-02 (user: "dont save to sharepoint and ssms = false") — the
+// SharePoint upload only happens on the SSMS path, so this turns both off.
+const USE_SSMS = false;
 // ---------------------------------------------------------------------------
 
 // Run one scenario by its No. without editing this file (2026-12-02,
