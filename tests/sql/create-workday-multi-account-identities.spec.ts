@@ -1,6 +1,11 @@
 import { test } from '@playwright/test';
 import { runMultiAccountCreation, scenarioForAccounts } from '../helpers/multiAccountCreation';
-import { MultiAccountScenario, MultiAccountSide, WORKDAY_SCENARIOS } from '../config/multiAccountScenarios';
+import {
+  findMultiAccountScenario,
+  MultiAccountScenario,
+  MultiAccountSide,
+  WORKDAY_SCENARIOS,
+} from '../config/multiAccountScenarios';
 
 // Creates WORKDAY two-account identities: one RUSH Workday account plus one
 // account in another source, each in its own lifecycle — the W1-W162 table
@@ -54,7 +59,25 @@ const CREATE_ALL_WORKDAY_SCENARIOS = false;
 const USE_SSMS = true;
 // ---------------------------------------------------------------------------
 
+// Run one scenario by its No. without editing this file (2026-12-02,
+// user-requested "command to run each scenario one by one"):
+//   PowerShell:  $env:WD_SNO="W5"; npx playwright test tests/sql/create-workday-multi-account-identities.spec.ts
+// Accepts W5 or 5, or a comma list (W5,W6). When set, it wins over
+// IDENTITIES_TO_CREATE and CREATE_ALL_WORKDAY_SCENARIOS. Each run creates a
+// new identity — re-running the same No. creates another one.
+function scenariosFromEnv(): MultiAccountScenario[] | undefined {
+  const raw = process.env.WD_SNO?.trim();
+  if (!raw) return undefined;
+  return raw.split(',').map((token) => {
+    const digits = token.trim().replace(/^w/i, '');
+    if (!/^\d+$/.test(digits)) throw new Error(`WD_SNO: "${token}" is not a scenario No. like W5.`);
+    return findMultiAccountScenario(`W${Number(digits)}`);
+  });
+}
+
 function selectedScenarios(): MultiAccountScenario[] {
+  const fromEnv = scenariosFromEnv();
+  if (fromEnv) return fromEnv;
   if (CREATE_ALL_WORKDAY_SCENARIOS) return WORKDAY_SCENARIOS;
   if (IDENTITIES_TO_CREATE.length === 0) throw new Error('IDENTITIES_TO_CREATE is empty — list at least one pair.');
   return IDENTITIES_TO_CREATE.map((accounts, i) => scenarioForAccounts(accounts, i, WORKDAY_SCENARIOS));
@@ -63,7 +86,7 @@ function selectedScenarios(): MultiAccountScenario[] {
 test('Create Workday multi-account identities — INSERT + DB verify', async () => {
   await runMultiAccountCreation({
     scenarios: selectedScenarios(),
-    bulkMode: CREATE_ALL_WORKDAY_SCENARIOS,
+    bulkMode: !process.env.WD_SNO?.trim() && CREATE_ALL_WORKDAY_SCENARIOS,
     useSsms: USE_SSMS,
   });
 });
