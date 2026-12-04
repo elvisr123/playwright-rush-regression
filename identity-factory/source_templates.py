@@ -437,7 +437,7 @@ SOURCE_TEMPLATES: dict[str, dict] = {
         # Was "Variable_time"; the 2026-12-02 sample has NULL.
         "Work_Hours": None,
         # Not a template constant: build_my_rush_jobs_row generates a random
-        # 8-digit Lex_ID per Workday identity (sample: '67612332').
+        # 8-digit Lex_ID per row, for every source, unique (see new_lex_id).
         # Per user decision (2026-09-18): the 2026-09-15 sample's NULL here
         # was a gap in that record, not confirmed system behavior — switched
         # to "True" per the fuller 2026-09-18 sample.

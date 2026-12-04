@@ -70,6 +70,23 @@ def used_stage_keys() -> set[str]:
     return keys
 
 
+def used_lex_ids() -> set[str]:
+    """Every Lex_ID already written to the audit workbook (any sheet)."""
+    if not EXCEL_PATH.exists():
+        return set()
+    ids: set[str] = set()
+    wb = load_workbook(EXCEL_PATH, read_only=True, data_only=True)
+    try:
+        idx = HEADERS.index("Lex_ID")
+        for ws in wb.worksheets:
+            for row in ws.iter_rows(min_row=2, min_col=idx + 1, max_col=idx + 1, values_only=True):
+                if row[0]:
+                    ids.add(str(row[0]))
+    finally:
+        wb.close()
+    return ids
+
+
 def used_first_last() -> set[tuple[str, str]]:
     """Original first+last pairs already stored (AA suffix stripped from Given_Name)."""
     if not EXCEL_PATH.exists():

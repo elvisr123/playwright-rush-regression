@@ -121,7 +121,7 @@ MY_RUSH_JOBS_COLUMNS = (
     # Provider_Designation, Provider_Designation_Desc, Provider_Suffix,
     # DEA_License, Illinois_License, TimeZone, Created, Updated) remain out
     # of scope. Lex_ID was added 2026-12-02 from a user-supplied Workday
-    # sample INSERT that sets it; only Workday rows populate it.
+    # sample INSERT that sets it; every source populates it (random 8 digits).
     "Academic_Program",
     "School",
     "Lex_ID",
@@ -202,6 +202,33 @@ def unique_id() -> str:
     epoch_seconds = int(time.time())
     random_suffix = random.randint(0, 99)
     return f"{epoch_seconds}{random_suffix:02d}"
+
+
+# Lex_IDs handed out so far: seeded once per process from the local SQLite
+# table and the Excel audit log, then grown as new_lex_id() issues more.
+_issued_lex_ids: set[str] | None = None
+
+
+def new_lex_id() -> str:
+    """A random 8-digit Lex_ID (shape from the 2026-12-02 Workday sample,
+    '67612332') that no row in the local SQLite table, the Excel audit log
+    or this run already has. Per user decisions (2026-12-04): every source
+    gets one, not just Workday, and each must be unique. Uniqueness is only
+    checked against what this machine has recorded, not the live
+    My_Rush_Jobs table on VDI SQL."""
+    global _issued_lex_ids
+    if _issued_lex_ids is None:
+        # Imported here: both modules import this one at load time.
+        from excel_store import used_lex_ids as excel_lex_ids
+        from local_table import used_lex_ids as sqlite_lex_ids
+
+        _issued_lex_ids = excel_lex_ids() | sqlite_lex_ids()
+    for _ in range(1000):
+        candidate = f"{random.randint(10_000_000, 99_999_999)}"
+        if candidate not in _issued_lex_ids:
+            _issued_lex_ids.add(candidate)
+            return candidate
+    raise SystemExit("Could not allocate a unique Lex_ID after 1000 attempts")
 
 
 # Per user request (2026-09-18): random instead of the old fixed 1998-05-10,
@@ -514,10 +541,8 @@ def build_my_rush_jobs_row(
         # every other source leaves them None.
         "Academic_Program": None,
         "School": None,
-        # Workday rows get a random 8-digit Lex_ID (shape from the 2026-12-02
-        # sample, '67612332'); random per identity rather than the sample's
-        # constant, since it reads as a person-level ID. Other sources: NULL.
-        "Lex_ID": f"{random.randint(10_000_000, 99_999_999)}" if source_key == "workday" else None,
+        # Every source gets a unique random 8-digit Lex_ID - see new_lex_id().
+        "Lex_ID": new_lex_id(),
     }
     row = {**scaffold, **structural_fields(source_key)}
     if lifecycle == "processing":

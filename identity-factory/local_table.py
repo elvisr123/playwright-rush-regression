@@ -32,6 +32,17 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
+def used_lex_ids() -> set[str]:
+    """Every Lex_ID already in the local My_Rush_Jobs table."""
+    if not DB_PATH.exists():
+        return set()
+    conn = _connect()
+    try:
+        return {str(r[0]) for r in conn.execute('SELECT "Lex_ID" FROM My_Rush_Jobs WHERE "Lex_ID" IS NOT NULL')}
+    finally:
+        conn.close()
+
+
 def save_row(row: dict) -> Path:
     values = [row.get(c) for c in MY_RUSH_JOBS_COLUMNS]
     placeholders = ", ".join("?" for _ in MY_RUSH_JOBS_COLUMNS)
