@@ -25,7 +25,14 @@ import {
   removeLocalReportCopy,
 } from '../../helpers/sharepointUpload';
 import { SOURCES, SourceKey } from '../../config/sources';
-import { findMultiAccountScenario, formatScenarioNo, ScenarioNo } from '../../config/multiAccountScenarios';
+import {
+  findMultiAccountScenario,
+  formatScenarioNo,
+  MULTI_ACCOUNT_MANIFEST_PATH,
+  readMultiAccountManifest,
+  ScenarioNo,
+} from '../../config/multiAccountScenarios';
+import { WORKDAY_CREATED_STAGE_KEYS } from '../../config/workdayCreatedStageKeys';
 
 // Multi-account scenario — sandbox screenshot evidence.
 //   npx playwright test tests/sources/multi-account/document.spec.ts --headed
@@ -49,10 +56,79 @@ const SCENARIOS: ScenarioToDocument[] = [
 ];
 const HOLD_FIELD: Record<Hold, string> = { 'Legal Hold': 'Legal_Hold', 'Manager Hold': 'Manager_Hold' };
 
-// SHAREPOINT_FOLDER_URL in .env wins; the path below is the fallback.
-const UPLOAD_FOLDER_URL =
-  process.env.SHAREPOINT_FOLDER_URL?.trim() ||
-  'https://netorgft1314491.sharepoint.com/sites/AsbRushISC/Shared%20Documents/Forms/AllItems.aspx?id=%2Fsites%2FAsbRushISC%2FShared%20Documents%2FASB%2FRush%5FTestCases%2FEnhancement%5FNov%5F18%5F2026%2FEvidence%5FNov%5F18%2FLifecycle%5FState';
+// Workday batch mode (user, 2026-12-07: "start taking screenshots from 1 to 100 avoiding the scenarios
+// with termed and inactive since they are not updated from active to termed/inactive yet"):
+//   PowerShell:  $env:WD_DOC="W1-W100"; npx playwright test tests/sources/multi-account/document.spec.ts --headed --workers=1
+// Accepts Nos. and ranges, comma-separated (W1-W10,W37). When set, it replaces SCENARIOS above:
+// Stage_Keys come from tests/config/workdayCreatedStageKeys.ts (the user's list of created
+// identities), else from temp/multi_account_manifest.json (the NEWEST entry per No., so re-created
+// identities win over older ones); any scenario with a termed/inactive account is skipped, and
+// reports go to WORKDAY_UPLOAD_FOLDER_URL below (which wins over SHAREPOINT_FOLDER_URL in .env).
+const WORKDAY_UPLOAD_FOLDER_URL =
+  'https://netorgft1314491.sharepoint.com/sites/AsbRushISC/Shared%20Documents/Forms/AllItems.aspx?id=%2Fsites%2FAsbRushISC%2FShared%20Documents%2FASB%2FRush%5FTestCases%2FWorkDay%5FDec%5F2026%2FEvidence%5FWorkday%5FDec%5F2026%2FRushWorkday%5Fmultipleaccount';
+// WD_DOC_INCLUDE_TERMED=true documents termed/inactive scenarios too — use it once
+// those accounts have actually been changed from active in the sandbox.
+const NOT_YET_UPDATED_LIFECYCLES = /^true$/i.test(process.env.WD_DOC_INCLUDE_TERMED?.trim() ?? '')
+  ? []
+  : ['termed', 'inactive'];
+
+function workdayNosFromEnv(): ScenarioNo[] | undefined {
+  const raw = process.env.WD_DOC?.trim();
+  if (!raw) return undefined;
+  const nos: ScenarioNo[] = [];
+  for (const token of raw.split(',').map((t) => t.trim()).filter(Boolean)) {
+    const m = /^w?(\d+)(?:\s*-\s*w?(\d+))?$/i.exec(token);
+    if (!m) throw new Error(`WD_DOC: "${token}" is not a No. or range like W5 or W1-W100.`);
+    const from = Number(m[1]);
+    const to = m[2] ? Number(m[2]) : from;
+    if (to < from) throw new Error(`WD_DOC: range "${token}" runs backwards.`);
+    for (let n = from; n <= to; n++) nos.push(`W${n}`);
+  }
+  return nos;
+}
+
+/** WD_DOC's scenarios with their Stage_Keys (saved list, else newest manifest entry); logs every No. it leaves out and why. */
+function workdayScenariosFromManifest(nos: ScenarioNo[]): ScenarioToDocument[] {
+  const entries = readMultiAccountManifest()?.entries ?? [];
+  const picked: ScenarioToDocument[] = [];
+  const skipped: string[] = [];
+  for (const sNo of nos) {
+    const scenario = findMultiAccountScenario(sNo);
+    const notUpdated = scenario.accounts.filter((a) => NOT_YET_UPDATED_LIFECYCLES.includes(a.lifecycle));
+    if (notUpdated.length) {
+      skipped.push(`${sNo}: ${notUpdated.map((a) => a.lifecycle).join('/')} (not updated yet)`);
+      continue;
+    }
+    const saved = WORKDAY_CREATED_STAGE_KEYS[sNo];
+    if (saved) {
+      picked.push({ sNo, stageKeys: [...saved] });
+      continue;
+    }
+    const entry = [...entries].reverse().find((e) => e.sNo === sNo);
+    if (!entry) {
+      skipped.push(`${sNo}: not in ${MULTI_ACCOUNT_MANIFEST_PATH} or workdayCreatedStageKeys.ts (not created yet?)`);
+      continue;
+    }
+    if (entry.accounts.length !== scenario.accounts.length) {
+      skipped.push(`${sNo}: newest manifest entry has only ${entry.accounts.length} account(s) (partial INSERT)`);
+      continue;
+    }
+    if (!entry.dbVerified) console.log(`WARNING: ${sNo}'s newest manifest entry is NOT DB-VERIFIED — documenting it anyway.`);
+    picked.push({ sNo, stageKeys: entry.accounts.map((a) => a.stageKey) });
+  }
+  console.log(`WD_DOC: documenting ${picked.length} scenario(s): ${picked.map((s) => s.sNo).join(', ') || '(none)'}`);
+  if (skipped.length) console.log(`WD_DOC: skipped ${skipped.length}:\n  ${skipped.join('\n  ')}`);
+  return picked;
+}
+
+const WD_DOC_NOS = workdayNosFromEnv();
+const SCENARIOS_TO_RUN: ScenarioToDocument[] = WD_DOC_NOS ? workdayScenariosFromManifest(WD_DOC_NOS) : SCENARIOS;
+
+// SHAREPOINT_FOLDER_URL in .env wins; the path below is the fallback. WD_DOC runs use the Workday folder.
+const UPLOAD_FOLDER_URL = WD_DOC_NOS
+  ? WORKDAY_UPLOAD_FOLDER_URL
+  : process.env.SHAREPOINT_FOLDER_URL?.trim() ||
+    'https://netorgft1314491.sharepoint.com/sites/AsbRushISC/Shared%20Documents/Forms/AllItems.aspx?id=%2Fsites%2FAsbRushISC%2FShared%20Documents%2FASB%2FRush%5FTestCases%2FEnhancement%5FNov%5F18%5F2026%2FEvidence%5FNov%5F18%2FLifecycle%5FState';
 
 const PREFIX_TO_SOURCE: Record<string, SourceKey> = {
   RL: 'rush',
@@ -170,6 +246,19 @@ async function captureAccount(
     listed = await getAllAccountSourceNames(page);
     if (listed.length === 0) await page.waitForTimeout(1000);
   }
+  // The list can show a source in different case from config ('Rush Workday' vs 'RUSH Workday',
+  // 2026-12-07) — match case-insensitively, then use the name exactly as listed.
+  // getAllAccountSourceNames can miss rows (seen on W2, 2026-12-07), so fall back to the page's own
+  // text, still case-insensitively.
+  sourceName =
+    listed.find((n) => n.toLowerCase() === sourceName.toLowerCase()) ??
+    (await page.evaluate((wanted) => {
+      const el = Array.from(document.querySelectorAll('*')).find(
+        (e) => e.children.length === 0 && e.textContent?.trim().toLowerCase() === wanted.toLowerCase()
+      );
+      return el?.textContent?.trim();
+    }, sourceName)) ??
+    sourceName;
   // getAllAccountSourceNames only sees linked source names, and IdentityNow's is plain text — so also
   // accept an exact text match in the list.
   const present =
@@ -274,7 +363,13 @@ async function openSource(page: Page, sourceName: string): Promise<void> {
 // must never run in parallel (see AGENTS.md).
 test.describe.configure({ mode: 'default' });
 
-for (const scenario of SCENARIOS) {
+if (SCENARIOS_TO_RUN.length === 0) {
+  test('Multi-account — sandbox evidence — nothing to document', () => {
+    throw new Error('No scenarios to document — see the WD_DOC log above for what was skipped and why.');
+  });
+}
+
+for (const scenario of SCENARIOS_TO_RUN) {
   test(`Multi-account — sandbox evidence — Lifecycle_State_${scenario.sNo}`, async ({ page }) => {
     await documentScenario(page, scenario);
   });
@@ -340,6 +435,20 @@ async function documentScenario(page: Page, scenario: ScenarioToDocument): Promi
     screenshotPath: accountsPath,
   });
   children.push(text('Accounts:'), image(accountsPath));
+  // Log every account row's status (user, 2026-12-10: watch whether AD/ServiceNow got disabled).
+  const accountStatuses = await page.evaluate(() => {
+    const cands = Array.from(document.querySelectorAll('*')).filter((el) => {
+      const t = el.textContent || '';
+      return (t.includes('Enabled') || t.includes('Disabled')) && el.querySelectorAll('a').length >= 2;
+    });
+    const rows = cands.filter((r) => !cands.some((o) => o !== r && r.contains(o)));
+    return rows.map((row) => {
+      const links = Array.from(row.querySelectorAll('a'));
+      const status = /Disabled/.test(row.textContent || '') ? 'Disabled' : 'Enabled';
+      return `${links[1]?.textContent?.trim() ?? '?'}=${status}`;
+    });
+  });
+  console.log(`${scenario.sNo} account statuses: ${accountStatuses.join(', ') || '(none read)'}`);
 
   for (let i = 0; i < sourceKeys.length; i++) {
     const path = `temp/${label}_${sourceKeys[i]}.png`;
